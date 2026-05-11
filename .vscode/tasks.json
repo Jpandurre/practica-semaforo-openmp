@@ -1,0 +1,37 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Compilar practica_semaforo",
+            "type": "shell",
+            "command": "g++",
+            "args": [
+                "-O3",
+                "-fopenmp",
+                "practica_semaforo.cpp",
+                "-o",
+                "practica_semaforo",
+                "`pkg-config --cflags --libs opencv4`"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "new"
+            },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Compilar y Ejecutar",
+            "type": "shell",
+            "command": "g++ -O3 -fopenmp practica_semaforo.cpp -o practica_semaforo `pkg-config --cflags --libs opencv4` && ./practica_semaforo",
+            "group": "build",
+            "presentation": {
+                "reveal": "always",
+                "panel": "new"
+            }
+        }
+    ]
+}

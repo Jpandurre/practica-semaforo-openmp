@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S14-P3-U4-AC-O3  Percepción de Semáforos en Tiempo Real con OpenCV y  OpenMP</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #111111;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f0f2f5;
+        }
+        header {
+            background-color: #1a3a5a;
+            color: #ffffff;
+            padding: 30px;
+            text-align: center;
+            border-radius: 10px 10px 0 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .container {
+            background-color: #ffffff;
+            padding: 40px;
+            border-radius: 0 0 10px 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        h1 { margin: 0; font-size: 28px; text-transform: uppercase; letter-spacing: 1px; }
+        h2 { color: #1a3a5a; border-left: 5px solid #3498db; padding-left: 15px; margin-top: 35px; font-size: 22px; }
+        h3 { color: #2980b9; margin-top: 25px; }
+        p { margin-bottom: 15px; text-align: justify; }
+        code {
+            background-color: #f1f1f1;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.95em;
+            color: #d63384;
+        }
+        pre {
+            background-color: #2d2d2d;
+            color: #f8f8f2;
+            padding: 20px;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-family: 'Consolas', 'Monaco', monospace;
+            line-height: 1.4;
+            border: 1px solid #111;
+        }
+        .info-box {
+            background-color: #e7f3ff;
+            border-left: 5px solid #2196f3;
+            padding: 20px;
+            margin: 25px 0;
+            border-radius: 4px;
+        }
+        .table-container {
+            overflow-x: auto;
+            margin: 20px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: #fff;
+        }
+        table, th, td {
+            border: 1px solid #dee2e6;
+        }
+        th, td {
+            padding: 15px;
+            text-align: center;
+        }
+        th {
+            background-color: #1a3a5a;
+            color: white;
+        }
+        tr:nth-child(even) { background-color: #f8f9fa; }
+        .footer {
+            text-align: center;
+            margin-top: 50px;
+            font-size: 0.85em;
+            color: #6c757d;
+            border-top: 1px solid #dee2e6;
+            padding-top: 20px;
+        }
+        .highlight { color: #2c3e50; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>S14-P3-U4-AC-O3  Percepción de Semáforos en Tiempo Real con OpenCV y  OpenMP</h1>
+    <p><center>Materia: Arquitectura de Servidores | Computación de Alto Rendimiento</center></p>
+</header>
+
+<div class="container">
+    <h2>1. Introducción</h2>
+    <p>
+        En la conducción autónoma, los sistemas de percepción deben identificar el estado de los semáforos en milisegundos. Un retraso en el procesamiento puede comprometer la seguridad del vehículo. Esta práctica versa sobre el procesamiento de imágenes para detectar múltiples estados de color (Rojo, Amarillo y Verde).
+    </p>
+    <p>
+        Además del reconocimiento, se explorará la <strong>manipulación de matrices de píxeles</strong> en paralelo, realizando tareas de sustitución cromática (sustitución de rojo por amarillo) para simular alertas visuales dinámicas, evaluando el impacto del paralelismo en la latencia del sistema bajo diferentes cargas de hilos (1, 2, 4, 8 y 16).
+    </p>
+
+    <div class="info-box">
+        <h2>2. Objetivos de Aprendizaje</h2>
+        <ul>
+            <li>Desarrollar un sistema de segmentación multi-estado (Rojo, Amarillo, Verde) usando <code>cv::Mat</code>.</li>
+            <li>Implementar transformaciones de color en paralelo sobre la matriz de imagen original.</li>
+            <li>Analizar la escalabilidad y el límite de hardware (Saturación) mediante pruebas con hasta 16 hilos.</li>
+        </ul>
+    </div>
+
+    <h2>3. Requisitos del Sistema</h2>
+    <ul>
+        <li>Compilador <code>g++</code> con soporte para OpenMP.</li>
+        <li>Biblioteca OpenCV 4 instalada.</li>
+        <li>Cámara web integrada o una imagen/video de semáforos en funcionamiento.</li>
+    </ul>
+
+    <h2>4. Implementación del Código (C++)</h2>
+    <p>El siguiente programa captura video de la cámara y procesa cada frame para identificar el color del semáforo y sustituir visualmente los tonos rojos detectados.</p>
+    
+    <pre>
+#include &lt;opencv2/opencv.hpp&gt;
+#include &lt;iostream&gt;
+#include &lt;omp.h&gt;
+
+using namespace std;
+using namespace cv;
+
+int main() {
+    VideoCapture cap(0); // Cámara activa
+    if (!cap.isOpened()) return -1;
+
+    Mat frame;
+    int hilos_prueba[] = {1, 2, 4, 8, 16};
+
+    for (int num_t : hilos_prueba) {
+        cap >> frame; // Captura un frame de prueba
+        if (frame.empty()) break;
+
+        long r_count = 0, v_count = 0, a_count = 0;
+        double start = omp_get_wtime();
+
+        // PARALELIZACIÓN: Detección y Sustitución de Colores
+        #pragma omp parallel for num_threads(num_t) reduction(+:r_count, v_count, a_count)
+        for (int i = 0; i < frame.rows; i++) {
+            for (int j = 0; j < frame.cols; j++) {
+                Vec3b &pixel = frame.at&lt;Vec3b&gt;(i, j);
+                
+                // Detección de Rojo y Sustitución por Amarillo (R+V) con letras (negro)
+                if (pixel[2] > 150 && pixel[1] < 100 && pixel[0] < 100) {
+                    r_count++;
+                    pixel[2] = 255; // Rojo al max
+                    pixel[1] = 255; // Verde al max -> Amarillo
+                    pixel[0] = 0;   // Azul a 0
+                }
+                // Detección de Verde
+                else if (pixel[2] < 100 && pixel[1] > 150 && pixel[0] < 100) {
+                    v_count++;
+                }
+                // Detección de Amarillo
+                else if (pixel[2] > 150 && pixel[1] > 150 && pixel[0] < 100) {
+                    a_count++;
+                }
+            }
+        }
+
+        double end = omp_get_wtime();
+        double total_time = (end - start);
+        
+        cout << ">>> HILOS: " << num_t << " | Tiempo: " << total_time << "s | FPS: " << 1.0/total_time << endl;
+    }
+
+    return 0;
+}
+    </pre>
+
+    <h2>5. Compilación y Ejecución</h2>
+    <p>Utilice la siguiente instrucción en la terminal para compilar el programa:</p>
+    <pre>g++ -O3 -fopenmp practica_semaforo.cpp -o practica_semaforo `pkg-config --cflags --libs opencv4`</pre>
+    <p>Para la ejecución, los estudiantes deberán pasar su celular con una imagen de un semáforo frente a la cámara de la laptop para comprobar la detección y el cambio de color en tiempo real.</p>
+
+    <h2>6. Actividades de Evaluación</h2>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Hilos (p)</th>
+                    <th>Tiempo (s)</th>
+                    <th>FPS</th>
+                    <th>Speedup (T1 / Tp)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>1</td><td></td><td></td><td>1.0</td></tr>
+                <tr><td>2</td><td></td><td></td><td></td></tr>
+                <tr><td>4</td><td></td><td></td><td></td></tr>
+                <tr><td>8</td><td></td><td></td><td></td></tr>
+                <tr><td>16</td><td></td><td></td><td></td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <h3>6. Preguntas de Análisis:</h3>
+    <ol>
+        <li>¿A partir de qué número de hilos el Speedup dejó de ser lineal? Relacione esto con los núcleos físicos de su procesador.</li>
+        <li>¿Qué impacto tuvo la tarea adicional de "sustitución de color" (escritura en memoria) en comparación con la práctica anterior de solo lectura?</li>
+        <li>¿Cómo afecta la latencia obtenida a la seguridad de un vehículo autónomo que viaja a 60 km/h?</li>
+    </ol>
+
+
+    <h3>7. Lista de entregables:</h3>
+    <ol>
+        <li>Archivo de Código Fuente (.cpp). Código completo y funcional: Debe incluir la lógica de detección de los tres colores (Rojo, Amarillo, Verde).</li>
+        <li>Tabla de Rendimiento: La tabla comparativa completa con los datos de 1, 2, 4, 8 y 16 hilos, incluyendo:</li>
+        <li>Captura de pantalla del sistema funcionando: <br/>
+            a. Una captura detectando la señal Roja (y mostrando la sustitución a amarillo).<br/>
+            b. Una captura detectando la señal Verde.<br/>
+            c. Una captura detectando la señal Amarilla.</li>
+       <li>Las respuestas a las preguntas de la sección 6.</li>     
+    </ol>
+
+</div>
+
+<div class="footer">
+    <p><center><b>Universidad de Colima - Facultad de Ingeniería Mecánica y Eléctrica - ICI - Arquitectura de Servidores</b></center></p>
+</div>
+
+</body>
+</html>
